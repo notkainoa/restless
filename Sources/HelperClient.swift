@@ -91,13 +91,26 @@ final class HelperClient {
         case timedOut
     }
 
+    /// One call to the helper; it replies whether pmset succeeded.
+    private typealias Request = (HelperProtocol, @escaping (Bool) -> Void) -> Void
+
     func setDisableSleep(_ enabled: Bool) async -> Bool {
+        await perform { proxy, reply in proxy.setDisableSleep(enabled, withReply: reply) }
+    }
+
+    /// False when the helper refuses or is too old to have this method: an older helper drops the
+    /// connection instead of replying, which ends here the same way as any other failure.
+    func setHighPowerMode(_ enabled: Bool) async -> Bool {
+        await perform { proxy, reply in proxy.setHighPowerMode(enabled, withReply: reply) }
+    }
+
+    private func perform(_ request: @escaping Request) async -> Bool {
         guard isEnabled else { return false }
-        var outcome = await send(enabled)
+        var outcome = await send(request)
         if case .dropped = outcome {
             // The stale helper exits on that first connection and launchd spawns the current one.
             try? await Task.sleep(nanoseconds: 300_000_000)
-            outcome = await send(enabled)
+            outcome = await send(request)
         }
         if case .done(let success) = outcome { return success }
         return false
@@ -106,10 +119,11 @@ final class HelperClient {
     /// Quitting can't wait for an async call, so this blocks. Replies arrive on XPC's own queue.
     func setDisableSleepBlocking(_ enabled: Bool) -> Bool {
         guard isEnabled else { return false }
-        var outcome = sendBlocking(enabled)
+        let request: Request = { proxy, reply in proxy.setDisableSleep(enabled, withReply: reply) }
+        var outcome = sendBlocking(request)
         if case .dropped = outcome {
             Thread.sleep(forTimeInterval: 0.3)
-            outcome = sendBlocking(enabled)
+            outcome = sendBlocking(request)
         }
         if case .done(let success) = outcome { return success }
         return false
@@ -134,21 +148,21 @@ final class HelperClient {
         }
     }
 
-    private func send(_ enabled: Bool) async -> Outcome {
+    private func send(_ request: @escaping Request) async -> Outcome {
         await withCheckedContinuation { continuation in
             call(timeout: 5, body: { proxy, finish in
-                proxy.setDisableSleep(enabled) { success in finish(.done(success)) }
+                request(proxy) { success in finish(.done(success)) }
             }) {
                 continuation.resume(returning: $0)
             }
         }
     }
 
-    private func sendBlocking(_ enabled: Bool) -> Outcome {
+    private func sendBlocking(_ request: @escaping Request) -> Outcome {
         let semaphore = DispatchSemaphore(value: 0)
         var outcome = Outcome.timedOut
         call(timeout: 5, body: { proxy, finish in
-            proxy.setDisableSleep(enabled) { success in finish(.done(success)) }
+            request(proxy) { success in finish(.done(success)) }
         }) {
             outcome = $0
             semaphore.signal()

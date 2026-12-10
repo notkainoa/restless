@@ -20,6 +20,16 @@ enum Privileged {
         return runAdmin(command(enabled))
     }
 
+    /// The power adapter's Energy Mode: High Power when on, Automatic when off.
+    @discardableResult
+    static func setHighPowerMode(_ enabled: Bool, allowPrompt: Bool = true) async -> Bool {
+        if HelperClient.shared.isEnabled, await HelperClient.shared.setHighPowerMode(enabled) {
+            return true
+        }
+        guard allowPrompt else { return false }
+        return await runAdmin("/usr/bin/pmset " + PowerMode.adapterArguments(highPower: enabled).joined(separator: " "))
+    }
+
     private static func command(_ enabled: Bool) -> String {
         "/usr/bin/pmset -a disablesleep \(enabled ? "1" : "0")"
     }

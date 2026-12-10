@@ -221,6 +221,24 @@ private struct DashboardScreen: View {
                     .animation(Motion.hover, value: controller.lidClosed)
                 }
 
+                if controller.highPowerSupported {
+                    GroupSection(title: "Plugged In", symbol: "powerplug", help: HelpText.pluggedIn) {
+                        SettingRow("High Power Mode") {
+                            Toggle("High Power Mode", isOn: Binding(
+                                get: { controller.highPowerMode },
+                                set: { on in
+                                    Task {
+                                        if await controller.setHighPowerModeQuietly(on) { return }
+                                        // The password prompt would open behind the panel.
+                                        MenuBarPopover.dismissThen { Task { await controller.setHighPowerMode(on) } }
+                                    }
+                                }
+                            ))
+                            .settingsSwitchStyle()
+                        }
+                    }
+                }
+
                 GroupSection(title: "Battery", symbol: "battery.75percent", help: HelpText.battery) {
                     SettingRow("Auto-off at 20%") {
                         Toggle("Auto-off at 20%", isOn: Binding(
@@ -337,12 +355,12 @@ private struct SettingsScreen: View {
 
     private var helperFootnote: String {
         if controller.helperEnabled {
-            return "Lid Closed Keep Awake turns on and off without asking for your password."
+            return "Lid Closed Keep Awake and High Power Mode turn on and off without asking for your password."
         }
         if controller.helperNeedsApproval {
-            return "The helper is off in Login Items & Extensions. Turn Restless on there, and the lid toggle won't ask for your password."
+            return "The helper is off in Login Items & Extensions. Turn Restless on there, and the lid and High Power Mode switches won't ask for your password."
         }
-        return "Without the helper, turning Lid Closed Keep Awake on or off asks for your password."
+        return "Without the helper, turning Lid Closed Keep Awake or High Power Mode on or off asks for your password."
     }
 
     var body: some View {
@@ -362,7 +380,7 @@ private struct SettingsScreen: View {
                     Footnote("When hidden, open Restless again to show its settings.")
                 }
 
-                SettingsSection("Lid Closed") {
+                SettingsSection("Helper") {
                     SettingRow("Background Helper") {
                         if controller.helperEnabled {
                             Label("On", systemImage: "checkmark.circle.fill")
@@ -691,6 +709,12 @@ enum HelpText {
     **Lock Screen** locks your Mac when the lid closes. Turn it off only when an agent needs the desktop, since computer use can't get past the lock screen.
 
     These two apply only while Keep Awake is on and no external display is connected.
+    """
+
+    static let pluggedIn = """
+    **High Power Mode** lets the fans run faster while your Mac is on its power adapter, so long renders and builds slow down less when the chip gets hot. It's the same setting as Energy Mode in System Settings → Battery, for the power adapter only; your battery setting stays as it is.
+
+    It's separate from Keep Awake and stays as you left it when you quit Restless. It needs the Restless helper or your password.
     """
 
     static let battery = """

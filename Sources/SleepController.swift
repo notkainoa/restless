@@ -29,6 +29,11 @@ final class SleepController: ObservableObject {
 
     @Published private(set) var launchAtLogin: Bool = LoginItem.isEnabled
 
+    /// The Mac has High Power Mode, and its power adapter setting could be read.
+    @Published private(set) var highPowerSupported = false
+    /// The power adapter's Energy Mode is High Power, as macOS reports it.
+    @Published private(set) var highPowerMode = false
+
     @Published private(set) var batteryPercent: Int?
     @Published private(set) var onBattery = false
 
@@ -40,6 +45,9 @@ final class SleepController: ObservableObject {
     private var lidIsShut = false
     private var displayObserver: NSObjectProtocol?
     private var lidChange: Task<Bool, Never>?
+    private var isChangingHighPower = false
+    /// Bumped by each change, so a reading that started before it can't overwrite what came after.
+    private var highPowerGeneration = 0
 
     private static let autoOffKey = "autoOffEnabled"
     private static let helperPromptedKey = "helperPrompted"
@@ -90,6 +98,7 @@ final class SleepController: ObservableObject {
             }
         }
         mirrorControlState()
+        Task { await refreshHighPowerMode() }
     }
 
     func setKeepAwake(_ on: Bool) {
@@ -127,6 +136,12 @@ final class SleepController: ObservableObject {
     func debugShowState(keepAwake: Bool, lidClosed: Bool) {
         self.keepAwake = keepAwake
         self.lidClosed = lidClosed
+    }
+
+    func debugShowHighPowerMode(supported: Bool, on: Bool) {
+        isChangingHighPower = true // Keeps a real reading from replacing it.
+        highPowerSupported = supported
+        highPowerMode = on
     }
 #endif
 
@@ -320,6 +335,45 @@ final class SleepController: ObservableObject {
         }
     }
 
+    // High Power Mode is an ordinary system setting: it isn't tied to Keep Awake and stays as it is when Restless quits.
+
+    /// Changes it through the helper. False when that didn't work and it needs a password prompt instead.
+    func setHighPowerModeQuietly(_ on: Bool) async -> Bool {
+        await applyHighPowerMode(on, prompt: false)
+    }
+
+    /// Changes it through the helper, else with a password prompt.
+    func setHighPowerMode(_ on: Bool) async {
+        _ = await applyHighPowerMode(on, prompt: true)
+    }
+
+    private func applyHighPowerMode(_ on: Bool, prompt: Bool) async -> Bool {
+        // A second click while a change or its password prompt is in flight does nothing.
+        guard !isChangingHighPower else { return true }
+        isChangingHighPower = true
+        highPowerGeneration += 1
+        highPowerMode = on
+        _ = await HelperClient.shared.adoptCurrentBuild()
+        refreshHelper()
+        let applied = await Privileged.setHighPowerMode(on, allowPrompt: prompt)
+        isChangingHighPower = false
+        // Show what macOS reports, whether or not the change went through.
+        let reading = await refreshHighPowerMode()
+        return applied || reading?.isOn == on
+    }
+
+    /// Re-reads the setting, so a change made in System Settings shows up.
+    @discardableResult
+    func refreshHighPowerMode() async -> HighPowerMode.Reading? {
+        guard !isChangingHighPower else { return nil }
+        let generation = highPowerGeneration
+        let reading = await HighPowerMode.read()
+        guard !isChangingHighPower, generation == highPowerGeneration else { return nil }
+        highPowerSupported = reading.supported && reading.isOn != nil
+        highPowerMode = reading.isOn ?? false
+        return reading
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         if LoginItem.setEnabled(on) {
             launchAtLogin = on
@@ -345,6 +399,7 @@ final class SleepController: ObservableObject {
     func refreshStatus() {
         refreshBattery()
         refreshHelper()
+        Task { await refreshHighPowerMode() }
     }
 
     private func refreshBattery() {

@@ -130,7 +130,7 @@ xcodegen generate && open Restless.xcodeproj
 The `.xcodeproj` is generated from `project.yml` and isn't committed.
 
 `./test.sh` runs the logic tests, which cover how Restless reads `pmset`'s
-output. CI runs them on every push and pull request.
+output. CI runs them on pull requests and on pushes to `main`.
 
 A dev build shares the installed app's helper, so opening one normally can
 take the helper away from the copy in `/Applications`. To try a Debug build
@@ -141,8 +141,8 @@ path/to/Debug/Restless.app/Contents/MacOS/Restless -standalone YES
 ```
 
 Standalone, it never registers or calls the helper, doesn't update Control
-Center and doesn't start the updater, and the switches that need the helper
-ask for your password instead. It still shares the installed app's
+Center and doesn't start the updater. The switches that need the helper ask
+for your password straight away, without offering to set the helper up. It still shares the installed app's
 preferences, since both have the same bundle identifier.
 
 ## Releasing

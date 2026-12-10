@@ -160,7 +160,8 @@ import Testing
         print("pmset -g cap:\n\(capabilities)\npmset -g custom:\n\(custom)")
 
         let reading = await HighPowerMode.read()
-        let listed = capabilities.contains("highpowermode")
+        // A whole line, as pmset prints it, so a longer feature name can't count.
+        let listed = capabilities.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == "highpowermode" }
         #expect(reading.supported == listed)
         if listed {
             let mode = try #require(PowerMode.adapterMode(custom: custom), "a Mac with High Power Mode reports the adapter's powermode")
@@ -170,6 +171,7 @@ import Testing
         }
     }
 
+    /// Throws when pmset fails, so a broken pmset fails the test instead of reading as "unsupported".
     private func pmset(_ arguments: String...) throws -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
@@ -179,6 +181,16 @@ import Testing
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+        let output = String(decoding: data, as: UTF8.self)
+        guard process.terminationStatus == 0, !output.isEmpty else {
+            throw PmsetFailed(arguments: arguments, status: process.terminationStatus)
+        }
+        return output
+    }
+
+    private struct PmsetFailed: Error, CustomStringConvertible {
+        let arguments: [String]
+        let status: Int32
+        var description: String { "pmset \(arguments.joined(separator: " ")) exited with \(status) or printed nothing" }
     }
 }

@@ -46,7 +46,8 @@ final class SleepController: ObservableObject {
     private var displayObserver: NSObjectProtocol?
     private var lidChange: Task<Bool, Never>?
     private var isChangingHighPower = false
-    /// Bumped by each change, so a reading that started before it can't overwrite what came after.
+    /// Bumped by each change and each reading, so only the latest one shows; an older reading that
+    /// finishes late can't overwrite it.
     private var highPowerGeneration = 0
 
     private static let autoOffKey = "autoOffEnabled"
@@ -263,7 +264,8 @@ final class SleepController: ObservableObject {
     /// False when the change shouldn't go ahead now.
     private func confirmPasswordPath(for feature: HelperFeature, adoption: HelperAdoption) -> Bool {
         // An enabled helper that won't start can't be fixed by setting it up again, so skip the offer.
-        guard !helperPrompted, !helperEnabled else { return true }
+        // A standalone dev build can't set the helper up at all.
+        guard !helperPrompted, !helperEnabled, !HelperClient.isStandalone else { return true }
         switch Prompts.offerHelperSetup(for: feature, needsApproval: adoption == .needsApproval) {
         case .cancel:
             return false
@@ -389,8 +391,12 @@ final class SleepController: ObservableObject {
         if debugPinsHighPower { return nil }
 #endif
         guard !isChangingHighPower else { return nil }
+        highPowerGeneration += 1
         let generation = highPowerGeneration
         let reading = await HighPowerMode.read()
+#if DEBUG
+        if debugPinsHighPower { return nil }
+#endif
         guard !isChangingHighPower, generation == highPowerGeneration else { return nil }
         highPowerSupported = reading.supported && reading.isOn != nil
         highPowerMode = reading.isOn ?? false

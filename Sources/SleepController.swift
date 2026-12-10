@@ -29,6 +29,11 @@ final class SleepController: ObservableObject {
 
     @Published private(set) var launchAtLogin: Bool = LoginItem.isEnabled
 
+    /// The Mac has High Power Mode, and its power adapter setting could be read.
+    @Published private(set) var highPowerSupported = false
+    /// The power adapter's Energy Mode is High Power, as macOS reports it.
+    @Published private(set) var highPowerMode = false
+
     @Published private(set) var batteryPercent: Int?
     @Published private(set) var onBattery = false
 
@@ -40,6 +45,10 @@ final class SleepController: ObservableObject {
     private var lidIsShut = false
     private var displayObserver: NSObjectProtocol?
     private var lidChange: Task<Bool, Never>?
+    private var isChangingHighPower = false
+    /// Bumped by each change and each reading, so only the latest one shows; an older reading that
+    /// finishes late can't overwrite it.
+    private var highPowerGeneration = 0
 
     private static let autoOffKey = "autoOffEnabled"
     private static let helperPromptedKey = "helperPrompted"
@@ -90,6 +99,7 @@ final class SleepController: ObservableObject {
             }
         }
         mirrorControlState()
+        Task { await refreshHighPowerMode() }
     }
 
     func setKeepAwake(_ on: Bool) {
@@ -128,12 +138,23 @@ final class SleepController: ObservableObject {
         self.keepAwake = keepAwake
         self.lidClosed = lidClosed
     }
+
+    func debugShowHighPowerMode(supported: Bool, on: Bool) {
+        debugPinsHighPower = true
+        highPowerSupported = supported
+        highPowerMode = on
+    }
+
+    /// A snapshot shows the state it was asked for, not this Mac's.
+    private var debugPinsHighPower = false
 #endif
 
     private func mirrorControlState() {
 #if DEBUG
         // The app-group container prompts in unsigned builds, which would block a layout snapshot.
         if UserDefaults.standard.string(forKey: "panelSnapshot") != nil || SettingsSnapshot.output != nil { return }
+        // A standalone dev build would overwrite what the installed app tells Control Center.
+        if HelperClient.isStandalone { return }
 #endif
         let group = UserDefaults(suiteName: RestlessDefaults.suiteName)
         group?.set(keepAwake || lidClosed, forKey: RestlessDefaults.isActiveKey)
@@ -231,25 +252,31 @@ final class SleepController: ObservableObject {
         }
 
         if adoption != .ready {
-            guard prompt else { return false }
-            // An enabled helper that won't start can't be fixed by setting it up again, so skip the offer.
-            if !helperPrompted, !helperEnabled {
-                switch Prompts.offerHelperSetup(needsApproval: adoption == .needsApproval) {
-                case .cancel:
-                    return false
-                case .setUpHelper:
-                    setUpHelper()
-                    // Not marked prompted, so the offer reappears until the daemon is approved.
-                    return false
-                case .justThisTime:
-                    helperPrompted = true
-                }
-            }
+            guard prompt, confirmPasswordPath(for: .lidClosed, adoption: adoption) else { return false }
         }
 
         guard await Privileged.setDisableSleep(true, allowPrompt: prompt) else { return false }
         startLidMode()
         return true
+    }
+
+    /// Without a working helper the change takes a password. The first time, offers the helper instead.
+    /// False when the change shouldn't go ahead now.
+    private func confirmPasswordPath(for feature: HelperFeature, adoption: HelperAdoption) -> Bool {
+        // An enabled helper that won't start can't be fixed by setting it up again, so skip the offer.
+        // A standalone dev build can't set the helper up at all.
+        guard !helperPrompted, !helperEnabled, !HelperClient.isStandalone else { return true }
+        switch Prompts.offerHelperSetup(for: feature, needsApproval: adoption == .needsApproval) {
+        case .cancel:
+            return false
+        case .setUpHelper:
+            setUpHelper(for: feature)
+            // Not marked prompted, so the offer reappears until the daemon is approved.
+            return false
+        case .justThisTime:
+            helperPrompted = true
+            return true
+        }
     }
 
     private func startLidMode() {
@@ -310,14 +337,70 @@ final class SleepController: ObservableObject {
         if on { tick() }
     }
 
-    func setUpHelper() {
+    func setUpHelper(for feature: HelperFeature = .lidClosed) {
         _ = HelperClient.shared.register()
         HelperClient.shared.noteCurrentBuildRegistered()
         refreshHelper()
         if !helperEnabled {
             HelperClient.shared.openSettings()
-            Prompts.explainHelperApproval()
+            Prompts.explainHelperApproval(for: feature)
         }
+    }
+
+    // High Power Mode is an ordinary system setting: it isn't tied to Keep Awake and stays as it is when Restless quits.
+
+    /// Changes it through the helper. False when that didn't work and it needs a password prompt instead.
+    func setHighPowerModeQuietly(_ on: Bool) async -> Bool {
+        await applyHighPowerMode(on, prompt: false)
+    }
+
+    /// Changes it through the helper, else offers the helper or asks for a password, as the lid switch does.
+    func setHighPowerMode(_ on: Bool) async {
+        _ = await applyHighPowerMode(on, prompt: true)
+    }
+
+    private func applyHighPowerMode(_ on: Bool, prompt: Bool) async -> Bool {
+        // A second click while a change or its password prompt is in flight does nothing.
+        guard !isChangingHighPower else { return true }
+        isChangingHighPower = true
+        highPowerGeneration += 1
+        let applied = await changeHighPowerMode(on, prompt: prompt)
+        isChangingHighPower = false
+        // Show what macOS reports, whether or not the change went through.
+        let reading = await refreshHighPowerMode()
+        return applied || reading?.isOn == on
+    }
+
+    private func changeHighPowerMode(_ on: Bool, prompt: Bool) async -> Bool {
+        let adoption = await HelperClient.shared.adoptCurrentBuild()
+        refreshHelper()
+        if adoption == .ready {
+            // The helper answers in a moment, so the switch moves at once. The reading afterwards corrects a failure.
+            highPowerMode = on
+        } else {
+            // A password prompt can still be cancelled, so the switch waits for the result.
+            guard prompt, confirmPasswordPath(for: .highPowerMode, adoption: adoption) else { return false }
+        }
+        return await Privileged.setHighPowerMode(on, allowPrompt: prompt)
+    }
+
+    /// Re-reads the setting, so a change made in System Settings shows up.
+    @discardableResult
+    func refreshHighPowerMode() async -> HighPowerMode.Reading? {
+#if DEBUG
+        if debugPinsHighPower { return nil }
+#endif
+        guard !isChangingHighPower else { return nil }
+        highPowerGeneration += 1
+        let generation = highPowerGeneration
+        let reading = await HighPowerMode.read()
+#if DEBUG
+        if debugPinsHighPower { return nil }
+#endif
+        guard !isChangingHighPower, generation == highPowerGeneration else { return nil }
+        highPowerSupported = reading.supported && reading.isOn != nil
+        highPowerMode = reading.isOn ?? false
+        return reading
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -345,6 +428,7 @@ final class SleepController: ObservableObject {
     func refreshStatus() {
         refreshBattery()
         refreshHelper()
+        Task { await refreshHighPowerMode() }
     }
 
     private func refreshBattery() {

@@ -359,6 +359,12 @@ final class PanelController: NSObject {
         case "lid": controller.debugShowState(keepAwake: false, lidClosed: true)
         default: break
         }
+        switch UserDefaults.standard.string(forKey: "panelSnapshotHighPower") {
+        case "on": controller.debugShowHighPowerMode(supported: true, on: true)
+        case "off": controller.debugShowHighPowerMode(supported: true, on: false)
+        case "unsupported": controller.debugShowHighPowerMode(supported: false, on: false)
+        default: break
+        }
         navigation.screen = screen
         heightController.prepareForOpening(below: NSRect(x: 600, y: 900, width: 30, height: 24))
         navigation.isShown = true

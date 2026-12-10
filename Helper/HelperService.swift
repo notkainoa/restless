@@ -6,15 +6,23 @@ final class HelperService: NSObject, HelperProtocol {
     }
 
     func setDisableSleep(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
+        reply(runPmset(["-a", "disablesleep", enabled ? "1" : "0"]))
+    }
+
+    func setHighPowerMode(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
+        reply(runPmset(PowerMode.adapterArguments(highPower: enabled)))
+    }
+
+    private func runPmset(_ arguments: [String]) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        process.arguments = ["-a", "disablesleep", enabled ? "1" : "0"]
+        process.arguments = arguments
         do {
             try process.run()
             process.waitUntilExit()
-            reply(process.terminationStatus == 0)
+            return process.terminationStatus == 0
         } catch {
-            reply(false)
+            return false
         }
     }
 }

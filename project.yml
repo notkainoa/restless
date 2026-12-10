@@ -127,3 +127,25 @@ targets:
         CREATE_INFOPLIST_SECTION_IN_BINARY: YES
         SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
+
+  # Logic tests for the pmset parsing. They need no app, helper or signing.
+  RestlessTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: Shared/PowerMode.swift
+      - path: Sources/HighPowerMode.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.kainoa.Restless.Tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  RestlessTests:
+    build:
+      targets:
+        RestlessTests: [test]
+    test:
+      targets:
+        - RestlessTests

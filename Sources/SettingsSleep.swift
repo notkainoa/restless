@@ -44,7 +44,7 @@ struct SleepSettings: View {
                 } header: {
                     Text("Plugged in")
                 } footer: {
-                    Text("Lets the fans run faster on the power adapter, so long renders and builds slow down less when the chip gets hot. It's the Energy Mode setting in System Settings → Battery, for the power adapter only, and needs Restless’s helper or an administrator password. It's separate from Keep awake and stays as you left it when Restless quits.")
+                    Text("Lets the fans run faster on the power adapter, so long renders and builds slow down less when the chip gets hot. It's the Energy Mode setting in System Settings → Battery, for the power adapter only: on is High Power, off is Automatic. It needs Restless’s helper or an administrator password. It's separate from Keep awake and stays as you left it when Restless quits.")
                 }
             }
 
@@ -58,7 +58,8 @@ struct SleepSettings: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 600)
+        // Tall enough to show every section without scrolling; the High Power Mode section adds to it.
+        .frame(height: controller.highPowerSupported ? 750 : 600)
         .task { await controller.refreshHighPowerMode() }
     }
 }

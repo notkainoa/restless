@@ -3,7 +3,7 @@
 Releases are built on a Mac, not in CI, because they need the Developer ID
 certificate, Apple's notary service and the Sparkle signing key, all of which
 live in the login keychain. CI (`.github/workflows/ci.yml`) only checks that an
-unsigned build compiles.
+unsigned build compiles and the logic tests pass.
 
 ## One-time setup
 

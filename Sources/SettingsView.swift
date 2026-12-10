@@ -35,6 +35,11 @@ struct SettingsView: View {
             }
         }
         .frame(width: 500)
-        .onAppear { NSApp.activate() }
+        .onAppear {
+#if DEBUG
+            if SettingsSnapshot.output != nil { return }
+#endif
+            NSApp.activate()
+        }
     }
 }

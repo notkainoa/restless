@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 #endif
+        guard !HelperClient.isStandalone else { return }
         Task { await SleepController.shared.prepareHelperForThisBuild() }
         Updater.shared.start()
     }
@@ -53,7 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let menu = NSApp.mainMenu?.items.first?.submenu,
               let index = menu.items.firstIndex(where: { $0.keyEquivalent == "," })
         else { return }
+#if DEBUG
+        // A snapshot is taken off-screen and must not take the keyboard from whoever is using the Mac.
+        if SettingsSnapshot.output == nil { NSApp.activate() }
+#else
         NSApp.activate()
+#endif
         menu.performActionForItem(at: index)
     }
 }

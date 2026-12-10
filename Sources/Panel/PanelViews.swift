@@ -712,7 +712,7 @@ enum HelpText {
     """
 
     static let pluggedIn = """
-    **High Power Mode** lets the fans run faster while your Mac is on its power adapter, so long renders and builds slow down less when the chip gets hot. It's the same setting as Energy Mode in System Settings → Battery, for the power adapter only; your battery setting stays as it is.
+    **High Power Mode** lets the fans run faster while your Mac is on its power adapter, so long renders and builds slow down less when the chip gets hot. It's the same setting as Energy Mode in System Settings → Battery, for the power adapter only; your battery setting stays as it is. Turning it off sets the power adapter to Automatic.
 
     It's separate from Keep Awake and stays as you left it when you quit Restless. It needs the Restless helper or your password.
     """

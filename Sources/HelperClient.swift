@@ -19,17 +19,28 @@ final class HelperClient {
     private var service: SMAppService { SMAppService.daemon(plistName: HelperConstants.plistName) }
     private var adoptTask: Task<HelperAdoption, Never>?
 
-    var status: SMAppService.Status { service.status }
-    var isEnabled: Bool { service.status == .enabled }
+#if DEBUG
+    /// `-standalone YES`: a dev build running beside the installed app. Both share the helper's label, so a dev
+    /// build that registered or adopted the helper would take it away from the installed app. Standalone, the
+    /// helper counts as not set up and privileged changes ask for a password. It also stays out of Control
+    /// Center and doesn't check for updates.
+    static let isStandalone = UserDefaults.standard.bool(forKey: "standalone")
+#else
+    static let isStandalone = false
+#endif
+
+    var status: SMAppService.Status { Self.isStandalone ? .notRegistered : service.status }
+    var isEnabled: Bool { status == .enabled }
 
     @discardableResult
     func register() -> SMAppService.Status {
-        try? service.register()
-        return service.status
+        if !Self.isStandalone { try? service.register() }
+        return status
     }
 
     @discardableResult
     func unregister() -> Bool {
+        guard !Self.isStandalone else { return false }
         do { try service.unregister(); return true } catch { return false }
     }
 

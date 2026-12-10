@@ -1,7 +1,7 @@
 name: CI
 
-# Build-only validation. No secrets, ad-hoc signing — just proves the app
-# compiles and the icon lands in the bundle on every push / PR.
+# No secrets, ad-hoc signing — proves the app compiles, the icon lands in the
+# bundle and the logic tests pass on every push / PR.
 on:
   push:
     branches: [ main ]
@@ -20,6 +20,9 @@ jobs:
 
       - name: Build (ad-hoc, unsigned)
         run: ./build.sh
+
+      - name: Run the logic tests
+        run: ./test.sh
 
       - name: Verify the app icon compiled into the bundle
         run: |

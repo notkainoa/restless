@@ -47,7 +47,7 @@ Click the icon in the menu bar to open the panel.
 | **Lid Closed → Keep Awake** | Keeps the Mac running with the lid closed, using `pmset -a disablesleep 1`. When it's off, closing the lid sleeps the Mac. |
 | **Lid Closed → Sleep Display** | Turns the display off when the lid closes. When it's off, the screen keeps drawing at zero brightness, so a computer-use agent can still see and control it. |
 | **Lid Closed → Lock Screen** | Locks the Mac when the lid closes. Keeping the Mac from sleeping also stops the usual lock-on-sleep, so Restless locks it instead. When it's off, anyone who opens the lid can use the desktop. |
-| **Plugged In → High Power Mode** | Sets macOS's Energy Mode for the power adapter to High Power when on and Automatic when off, using `pmset -c powermode 2` or `0`. High Power lets the fans run faster so long renders and builds throttle less. The battery's Energy Mode is left alone. The switch shows what macOS reports and re-reads it each time the panel opens, so changes made in System Settings → Battery show up. It's separate from Keep Awake and stays as you left it when Restless quits. Needs the helper or your password, and only appears on Macs that support High Power Mode. |
+| **Plugged In → High Power Mode** | Sets macOS's Energy Mode for the power adapter to High Power when on and Automatic when off, using `pmset -c powermode 2` or `0`. High Power lets the fans run faster so long renders and builds throttle less. The battery's Energy Mode is left alone. The switch shows what macOS reports and re-reads it each time the panel opens, so changes made in System Settings → Battery show up. If the adapter is set to Low Power there, the switch shows off, and turning it on and off again leaves the adapter on Automatic. It's separate from Keep Awake and stays as you left it when Restless quits. Needs the helper or your password, and only appears on Macs that support High Power Mode. |
 | **Battery → Auto-off at 20%** | A safety net: on battery at 20% or less, Restless releases everything so the Mac can sleep normally. Turning off lid-closed mode needs the helper; without it that part stays on, because turning it off would need your password. |
 | **Launch at Login** (Settings) | Registers Restless as a login item (with `SMAppService`), so it's there every time you log in. |
 
@@ -92,7 +92,8 @@ other `pmset` arguments.
 The **first time** you turn on *Lid Closed → Keep Awake*, Restless offers to set
 the helper up. Approve "Restless" once under **System Settings → General →
 Login Items & Extensions**, and from then on the switch never asks for a
-password, and neither does *High Power Mode*. That also lets *Auto-off at 20%*
+password, and neither does *High Power Mode*, which makes the same offer the
+first time you flip it without the helper. That also lets *Auto-off at 20%*
 turn off lid-closed mode while the lid is shut and you're away.
 
 If you'd rather not install the helper, choose *Just This Time*. That keeps the
@@ -127,6 +128,22 @@ xcodegen generate && open Restless.xcodeproj
 ```
 
 The `.xcodeproj` is generated from `project.yml` and isn't committed.
+
+`./test.sh` runs the logic tests, which cover how Restless reads `pmset`'s
+output. CI runs them on every push and pull request.
+
+A dev build shares the installed app's helper, so opening one normally can
+take the helper away from the copy in `/Applications`. To try a Debug build
+beside the installed app, start it standalone:
+
+```sh
+path/to/Debug/Restless.app/Contents/MacOS/Restless -standalone YES
+```
+
+Standalone, it never registers or calls the helper, doesn't update Control
+Center and doesn't start the updater, and the switches that need the helper
+ask for your password instead. It still shares the installed app's
+preferences, since both have the same bundle identifier.
 
 ## Releasing
 
@@ -180,9 +197,11 @@ Shared/                  (compiled into the app and the helper)
   HelperConstants.swift   identifiers and service names
   CodeSigning.swift       Team ID requirement helpers
   PowerMode.swift         powermode values, pmset arguments and output parsing
+Tests/                   logic tests for the pmset parsing
 icon/                    AppIcon.icon (Icon Composer) and flat SVGs
 project.yml              XcodeGen project
 build.sh                 local or signed build
+test.sh                  runs the logic tests
 notarize.sh              notarytool submit and stapler staple
 release.sh               build, notarize and publish a release with its appcast
 ```

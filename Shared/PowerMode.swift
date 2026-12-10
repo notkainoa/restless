@@ -11,9 +11,11 @@ enum PowerMode {
         ["-c", "powermode", String(highPower ? high : automatic)]
     }
 
-    /// True when `pmset -g cap` lists `highpowermode` for AC power, which only Macs that support it do.
+    /// True when `pmset -g cap` lists `highpowermode`, which only Macs that support it do.
+    /// It prints one list, for the power source in use ("Capabilities for AC Power:" or "… Battery Power:"),
+    /// so the heading isn't checked: on battery there is no AC list to find.
     static func supportsHighPower(capabilities output: String) -> Bool {
-        section("AC Power", in: output).contains { $0 == "highpowermode" }
+        output.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces) == "highpowermode" }
     }
 
     /// The AC `powermode` from `pmset -g custom`, or nil when it isn't listed.
@@ -25,14 +27,14 @@ enum PowerMode {
         return nil
     }
 
-    /// The trimmed lines under a heading such as "AC Power:" or "Capabilities for AC Power:", up to the next heading.
+    /// The trimmed lines under a heading such as "AC Power:", up to the next heading.
     private static func section(_ name: String, in output: String) -> [String] {
         var lines: [String] = []
         var inside = false
         for raw in output.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.hasSuffix(":") {
-                inside = line == "\(name):" || line.hasSuffix(" \(name):")
+                inside = line == "\(name):"
                 continue
             }
             if inside { lines.append(line) }

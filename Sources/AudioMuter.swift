@@ -1,6 +1,7 @@
 import AudioToolbox
 import CoreAudio
 import Foundation
+import os
 
 enum AudioVolumeControl: Hashable {
     case virtualMain
@@ -9,6 +10,7 @@ enum AudioVolumeControl: Hashable {
 
 protocol AudioOutputBackend: AnyObject {
     func defaultOutputDeviceIDs() -> [AudioDeviceID]
+    func outputChannelCount(for deviceID: AudioDeviceID) -> UInt32
     func muteElements(for deviceID: AudioDeviceID) -> [AudioObjectPropertyElement]
     func isMuted(deviceID: AudioDeviceID, element: AudioObjectPropertyElement) -> Bool?
     @discardableResult
@@ -25,9 +27,11 @@ protocol AudioOutputBackend: AnyObject {
 /// Devices that were already muted stay muted, and default output switches while shut are tracked.
 @MainActor
 final class AudioMuter {
-    private enum Restoration: Equatable {
-        case mute(elements: [AudioObjectPropertyElement])
-        case volume(saved: [SavedVolume])
+    private struct Restoration: Equatable {
+        var mutedElements: [AudioObjectPropertyElement] = []
+        var savedVolumes: [SavedVolume] = []
+
+        var isEmpty: Bool { mutedElements.isEmpty && savedVolumes.isEmpty }
     }
 
     private struct SavedVolume: Equatable {
@@ -85,70 +89,146 @@ final class AudioMuter {
     }
 
     private func muteDevice(_ deviceID: AudioDeviceID) -> Restoration? {
+        var restoration = Restoration()
+        let channelCount = backend.outputChannelCount(for: deviceID)
+        let allChannels: Set<AudioObjectPropertyElement> = channelCount > 0
+            ? Set((1...channelCount).map { AudioObjectPropertyElement($0) })
+            : []
+
         let muteElements = backend.muteElements(for: deviceID)
-        if !muteElements.isEmpty {
-            var alreadyMuted = false
-            var mutedByUs: [AudioObjectPropertyElement] = []
-            var failedToMute = false
+        var uncoveredChannels = allChannels
+        var fullyMuted = false
+
+        if muteElements.contains(kAudioObjectPropertyElementMain) {
+            switch backend.isMuted(deviceID: deviceID, element: kAudioObjectPropertyElementMain) {
+            case true:
+                fullyMuted = true
+            case false:
+                if backend.setMuted(true, deviceID: deviceID, element: kAudioObjectPropertyElementMain) {
+                    restoration.mutedElements.append(kAudioObjectPropertyElementMain)
+                    fullyMuted = true
+                }
+            case nil:
+                break
+            }
+        } else if !muteElements.isEmpty {
+            var allMuteElementsSucceeded = true
             for element in muteElements {
                 switch backend.isMuted(deviceID: deviceID, element: element) {
                 case true:
-                    alreadyMuted = true
+                    uncoveredChannels.remove(element)
                 case false:
                     if backend.setMuted(true, deviceID: deviceID, element: element) {
-                        mutedByUs.append(element)
+                        restoration.mutedElements.append(element)
+                        uncoveredChannels.remove(element)
                     } else {
-                        failedToMute = true
+                        allMuteElementsSucceeded = false
                     }
                 case nil:
-                    failedToMute = true
+                    allMuteElementsSucceeded = false
                 }
             }
-            if !mutedByUs.isEmpty {
-                return .mute(elements: mutedByUs)
-            }
-            if alreadyMuted && !failedToMute {
-                return nil
+            if allMuteElementsSucceeded && uncoveredChannels.isEmpty {
+                fullyMuted = true
             }
         }
 
-        let volumeControls = backend.volumeControls(for: deviceID)
-        var savedVolumes: [SavedVolume] = []
-        for control in volumeControls {
-            guard let current = backend.volume(for: control, deviceID: deviceID), current > 0.0001 else {
-                continue
+        if !fullyMuted {
+            muteViaVolume(
+                deviceID: deviceID,
+                uncoveredChannels: uncoveredChannels,
+                allChannels: allChannels,
+                restoration: &restoration
+            )
+        }
+
+        return restoration.isEmpty ? nil : restoration
+    }
+
+    private func muteViaVolume(
+        deviceID: AudioDeviceID,
+        uncoveredChannels: Set<AudioObjectPropertyElement>,
+        allChannels: Set<AudioObjectPropertyElement>,
+        restoration: inout Restoration
+    ) {
+        let controls = backend.volumeControls(for: deviceID)
+        guard !controls.isEmpty else { return }
+
+        let targetSpecificChannels = !uncoveredChannels.isEmpty && uncoveredChannels != allChannels
+        if targetSpecificChannels {
+            var remaining = uncoveredChannels
+            for channel in uncoveredChannels.sorted() {
+                let control = AudioVolumeControl.scalar(channel)
+                if controls.contains(control), muteVolumeControl(control, deviceID: deviceID, restoration: &restoration) {
+                    remaining.remove(channel)
+                }
             }
-            if backend.setVolume(0, for: control, deviceID: deviceID) {
-                savedVolumes.append(SavedVolume(control: control, volume: current))
+            if remaining.isEmpty { return }
+        }
+
+        // Try whole-device volume controls in priority order; stop once one silences the output.
+        for control in [AudioVolumeControl.virtualMain, .scalar(kAudioObjectPropertyElementMain)]
+            where controls.contains(control) {
+            if muteVolumeControl(control, deviceID: deviceID, restoration: &restoration) {
+                return
             }
         }
-        return savedVolumes.isEmpty ? nil : .volume(saved: savedVolumes)
+
+        // Fall back to every remaining per-channel scalar volume control.
+        let scalarChannels = controls.compactMap { control -> AudioObjectPropertyElement? in
+            if case .scalar(let element) = control, element != kAudioObjectPropertyElementMain {
+                return element
+            }
+            return nil
+        }.sorted()
+        for channel in scalarChannels {
+            let control = AudioVolumeControl.scalar(channel)
+            guard !restoration.savedVolumes.contains(where: { $0.control == control }) else { continue }
+            _ = muteVolumeControl(control, deviceID: deviceID, restoration: &restoration)
+        }
+    }
+
+    /// Returns true if the control is already silent or was successfully set to 0.
+    private func muteVolumeControl(
+        _ control: AudioVolumeControl,
+        deviceID: AudioDeviceID,
+        restoration: inout Restoration
+    ) -> Bool {
+        guard let current = backend.volume(for: control, deviceID: deviceID) else {
+            return false
+        }
+        guard current > 0.0001 else { return true }
+        guard backend.setVolume(0, for: control, deviceID: deviceID) else {
+            return false
+        }
+        restoration.savedVolumes.append(SavedVolume(control: control, volume: current))
+        return true
     }
 
     private func restore(_ restoration: Restoration, on deviceID: AudioDeviceID) {
-        switch restoration {
-        case .mute(let elements):
-            for element in elements {
-                backend.setMuted(false, deviceID: deviceID, element: element)
+        for element in restoration.mutedElements {
+            backend.setMuted(false, deviceID: deviceID, element: element)
+        }
+        for entry in restoration.savedVolumes {
+            // Only skip restoring when a successful read shows the user raised the volume while shut.
+            if let current = backend.volume(for: entry.control, deviceID: deviceID), current > 0.001 {
+                continue
             }
-        case .volume(let saved):
-            for entry in saved {
-                // Skip restoring if the user raised the volume while the lid was closed.
-                guard let current = backend.volume(for: entry.control, deviceID: deviceID),
-                      current <= 0.001 else { continue }
-                backend.setVolume(entry.volume, for: entry.control, deviceID: deviceID)
-            }
+            backend.setVolume(entry.volume, for: entry.control, deviceID: deviceID)
         }
     }
 }
 
 final class CoreAudioOutputBackend: AudioOutputBackend {
+    private static let logger = Logger(subsystem: "me.kainoa.Restless", category: "AudioMuter")
+
     private static let defaultOutputSelectors: [AudioObjectPropertySelector] = [
         kAudioHardwarePropertyDefaultOutputDevice,
         kAudioHardwarePropertyDefaultSystemOutputDevice,
     ]
 
     private var listenerBlock: AudioObjectPropertyListenerBlock?
+    private var registeredSelectors: [AudioObjectPropertySelector] = []
 
     deinit {
         stopObservingDefaultOutputs()
@@ -204,30 +284,35 @@ final class CoreAudioOutputBackend: AudioOutputBackend {
     }
 
     func volumeControls(for deviceID: AudioDeviceID) -> [AudioVolumeControl] {
+        var controls: [AudioVolumeControl] = []
         if hasSettableProperty(
             deviceID: deviceID,
             selector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
             element: kAudioObjectPropertyElementMain
         ) {
-            return [.virtualMain]
+            controls.append(.virtualMain)
         }
         if hasSettableProperty(
             deviceID: deviceID,
             selector: kAudioDevicePropertyVolumeScalar,
             element: kAudioObjectPropertyElementMain
         ) {
-            return [.scalar(kAudioObjectPropertyElementMain)]
+            controls.append(.scalar(kAudioObjectPropertyElementMain))
         }
         let channels = outputChannelCount(for: deviceID)
-        guard channels > 0 else { return [] }
-        return (1...channels).compactMap { channel in
-            let element = AudioObjectPropertyElement(channel)
-            return hasSettableProperty(
-                deviceID: deviceID,
-                selector: kAudioDevicePropertyVolumeScalar,
-                element: element
-            ) ? .scalar(element) : nil
+        if channels > 0 {
+            for channel in 1...channels {
+                let element = AudioObjectPropertyElement(channel)
+                if hasSettableProperty(
+                    deviceID: deviceID,
+                    selector: kAudioDevicePropertyVolumeScalar,
+                    element: element
+                ) {
+                    controls.append(.scalar(element))
+                }
+            }
         }
+        return controls
     }
 
     func volume(for control: AudioVolumeControl, deviceID: AudioDeviceID) -> Float32? {
@@ -255,37 +340,51 @@ final class CoreAudioOutputBackend: AudioOutputBackend {
                 onChange()
             }
         }
-        listenerBlock = block
+        var registered: [AudioObjectPropertySelector] = []
         for selector in Self.defaultOutputSelectors {
             var address = AudioObjectPropertyAddress(
                 mSelector: selector,
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
-            AudioObjectAddPropertyListenerBlock(
+            let status = AudioObjectAddPropertyListenerBlock(
                 AudioObjectID(kAudioObjectSystemObject),
                 &address,
                 DispatchQueue.main,
                 block
             )
+            if status == noErr {
+                registered.append(selector)
+            } else {
+                Self.logger.error("Failed to observe CoreAudio selector \(selector): OSStatus \(status)")
+            }
+        }
+        if !registered.isEmpty {
+            listenerBlock = block
+            registeredSelectors = registered
         }
     }
 
     func stopObservingDefaultOutputs() {
         guard let block = listenerBlock else { return }
         listenerBlock = nil
-        for selector in Self.defaultOutputSelectors {
+        let selectors = registeredSelectors
+        registeredSelectors = []
+        for selector in selectors {
             var address = AudioObjectPropertyAddress(
                 mSelector: selector,
                 mScope: kAudioObjectPropertyScopeGlobal,
                 mElement: kAudioObjectPropertyElementMain
             )
-            AudioObjectRemovePropertyListenerBlock(
+            let status = AudioObjectRemovePropertyListenerBlock(
                 AudioObjectID(kAudioObjectSystemObject),
                 &address,
                 DispatchQueue.main,
                 block
             )
+            if status != noErr {
+                Self.logger.error("Failed to remove CoreAudio observer for selector \(selector): OSStatus \(status)")
+            }
         }
     }
 
@@ -350,7 +449,7 @@ final class CoreAudioOutputBackend: AudioOutputBackend {
         return settable.boolValue
     }
 
-    private func outputChannelCount(for deviceID: AudioDeviceID) -> UInt32 {
+    func outputChannelCount(for deviceID: AudioDeviceID) -> UInt32 {
         var address = outputAddress(
             selector: kAudioDevicePropertyStreamConfiguration,
             element: kAudioObjectPropertyElementMain

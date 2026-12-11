@@ -29,10 +29,14 @@ struct SleepSettings: View {
                     get: { controller.lidLockScreen },
                     set: { controller.setLidLockScreen($0) }
                 ))
+                Toggle("Mute audio", isOn: Binding(
+                    get: { controller.lidMuteAudio },
+                    set: { controller.setLidMuteAudio($0) }
+                ))
             } header: {
                 Text("Lid closed")
             } footer: {
-                Text("Keep awake keeps your Mac running when you close the lid. It changes a system power setting, needs Restless’s helper or an administrator password, and Restless turns it back off when it quits. Sleep display turns the screen off when the lid closes; turn it off when a computer-use agent needs to see the screen, and Restless keeps it drawing at zero brightness instead. Lock screen locks the Mac when the lid closes; with it off, anyone who opens the lid can use the Mac, although macOS can still lock it when the display turns off if your Lock Screen settings ask for a password. Sleep display and Lock screen apply only while Keep awake is on and only to the built-in screen, so they do nothing while an external display is connected.")
+                Text("Keep awake keeps your Mac running when you close the lid. It changes a system power setting, needs Restless’s helper or an administrator password, and Restless turns it back off when it quits. Sleep display turns the screen off when the lid closes; turn it off when a computer-use agent needs to see the screen, and Restless keeps it drawing at zero brightness instead. Lock screen locks the Mac when the lid closes; with it off, anyone who opens the lid can use the Mac, although macOS can still lock it when the display turns off if your Lock Screen settings ask for a password. Mute audio mutes audio output when the lid closes and restores it when you open the lid, leaving already-muted audio muted. Sleep display, Lock screen, and Mute audio apply only while Keep awake is on and no external display is connected.")
             }
 
             if controller.highPowerSupported {
@@ -59,7 +63,7 @@ struct SleepSettings: View {
         }
         .formStyle(.grouped)
         // Tall enough to show every section without scrolling; the High Power Mode section adds to it.
-        .frame(height: controller.highPowerSupported ? 750 : 600)
+        .frame(height: controller.highPowerSupported ? 820 : 670)
         .task { await controller.refreshHighPowerMode() }
     }
 }

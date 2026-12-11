@@ -200,7 +200,7 @@ private struct DashboardScreen: View {
                         .settingsSwitchStyle()
                     }
                     Divider().padding(.horizontal, 12)
-                    // What happens to the screen; still adjustable while lid mode is off, but dimmed.
+                    // What happens when the lid shuts; still adjustable while lid mode is off, but dimmed.
                     Group {
                         SettingRow("Sleep Display") {
                             Toggle("Sleep Display", isOn: Binding(
@@ -213,6 +213,13 @@ private struct DashboardScreen: View {
                             Toggle("Lock Screen", isOn: Binding(
                                 get: { controller.lidLockScreen },
                                 set: { controller.setLidLockScreen($0) }
+                            ))
+                            .settingsSwitchStyle()
+                        }
+                        SettingRow("Mute Audio") {
+                            Toggle("Mute Audio", isOn: Binding(
+                                get: { controller.lidMuteAudio },
+                                set: { controller.setLidMuteAudio($0) }
                             ))
                             .settingsSwitchStyle()
                         }
@@ -285,7 +292,8 @@ private struct StatusCard: View {
         if controller.lidClosed {
             let screen = controller.lidSleepDisplay ? "screen off" : "screen on"
             let lock = controller.lidLockScreen ? "locked" : "unlocked"
-            return "When shut: \(screen), \(lock)"
+            let audio = controller.lidMuteAudio ? ", muted" : ""
+            return "When shut: \(screen), \(lock)\(audio)"
         }
         if controller.keepAwake { return "Your Mac and screen stay on" }
         return "Your Mac sleeps as usual"
@@ -708,7 +716,9 @@ enum HelpText {
 
     **Lock Screen** locks your Mac when the lid closes. Turn it off only when an agent needs the desktop, since computer use can't get past the lock screen.
 
-    These two apply only while Keep Awake is on and no external display is connected.
+    **Mute Audio** mutes audio output when the lid closes and restores it when you open the lid. Already-muted audio stays muted.
+
+    These three apply only while Keep Awake is on and no external display is connected.
     """
 
     static let pluggedIn = """

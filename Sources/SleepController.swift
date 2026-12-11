@@ -19,6 +19,7 @@ final class SleepController: ObservableObject {
 
     @Published private(set) var lidSleepDisplay: Bool
     @Published private(set) var lidLockScreen: Bool
+    @Published private(set) var lidMuteAudio: Bool
 
     @Published private(set) var autoOff: Bool {
         didSet { mirrorControlState() }
@@ -40,6 +41,7 @@ final class SleepController: ObservableObject {
     private let systemAssertion = PowerAssertion(type: kIOPMAssertionTypePreventUserIdleSystemSleep)
     private let displayAssertion = PowerAssertion(type: kIOPMAssertionTypePreventUserIdleDisplaySleep)
     private let backlight = Backlight()
+    private let audioMuter = AudioMuter()
     private let lidMonitor = LidMonitor()
     private var batteryTimer: Timer?
     private var lidIsShut = false
@@ -57,6 +59,7 @@ final class SleepController: ObservableObject {
     private static let legacyLidCloseActionKey = "lidCloseAction"
     private static let lidSleepDisplayKey = "lidSleepDisplay"
     private static let lidLockScreenKey = "lidLockScreen"
+    private static let lidMuteAudioKey = "lidMuteAudio"
     private let autoOffThreshold = 20
 
     private var helperPrompted: Bool {
@@ -71,10 +74,12 @@ final class SleepController: ObservableObject {
             Self.lastKeepAwakeKey: true,
             Self.lidSleepDisplayKey: true,
             Self.lidLockScreenKey: true,
+            Self.lidMuteAudioKey: true,
         ])
         autoOff = UserDefaults.standard.bool(forKey: Self.autoOffKey)
         lidSleepDisplay = UserDefaults.standard.bool(forKey: Self.lidSleepDisplayKey)
         lidLockScreen = UserDefaults.standard.bool(forKey: Self.lidLockScreenKey)
+        lidMuteAudio = UserDefaults.standard.bool(forKey: Self.lidMuteAudioKey)
         lidIsShut = LidMonitor.isClosed()
         refreshBattery()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -208,6 +213,14 @@ final class SleepController: ObservableObject {
         applyLidPresentation()
     }
 
+    func setLidMuteAudio(_ on: Bool) {
+        guard on != lidMuteAudio else { return }
+        lidMuteAudio = on
+        UserDefaults.standard.set(on, forKey: Self.lidMuteAudioKey)
+        lidIsShut = LidMonitor.isClosed()
+        applyLidPresentation()
+    }
+
     func setLidClosed(_ on: Bool) async {
         _ = await changeLidClosed(on, prompt: true)
     }
@@ -246,6 +259,7 @@ final class SleepController: ObservableObject {
             // A failure leaves lid mode on rather than claiming the Mac can sleep while `disablesleep` is set.
             guard await Privileged.setDisableSleep(false, allowPrompt: prompt) else { return false }
             backlight.restore()
+            audioMuter.restore()
             lidClosed = false
             syncAssertion()
             return true
@@ -306,15 +320,25 @@ final class SleepController: ObservableObject {
     private func applyLidPresentation() {
         guard lidClosed, lidIsShut else {
             backlight.restore()
+            audioMuter.restore()
             return
         }
-        guard onlyBuiltinDisplay() else { return }
+        guard onlyBuiltinDisplay() else {
+            backlight.restore()
+            audioMuter.restore()
+            return
+        }
         if lidLockScreen { ScreenLock.lock() }
         if lidSleepDisplay {
             backlight.restore()
             sleepDisplay()
         } else {
             backlight.dimBuiltin()
+        }
+        if lidMuteAudio {
+            audioMuter.mute()
+        } else {
+            audioMuter.restore()
         }
     }
 
@@ -452,6 +476,7 @@ final class SleepController: ObservableObject {
     func cleanup() {
         lidMonitor.stop()
         backlight.restore()
+        audioMuter.restore()
         systemAssertion.disable()
         displayAssertion.disable()
         if lidClosed { Privileged.setDisableSleepBlocking(false) }

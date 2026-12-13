@@ -17,8 +17,8 @@ final class SleepController: ObservableObject {
         didSet { mirrorControlState() }
     }
 
-    @Published private(set) var lidSleepDisplay: Bool
-    @Published private(set) var lidLockScreen: Bool
+    @Published private(set) var lidKeepDisplayAwake: Bool
+    @Published private(set) var lidKeepScreenUnlocked: Bool
     @Published private(set) var lidMuteAudio: Bool
 
     @Published private(set) var autoOff: Bool {
@@ -56,10 +56,6 @@ final class SleepController: ObservableObject {
     private static let helperPromptedKey = "helperPrompted"
     private static let lastKeepAwakeKey = "lastActiveKeepAwake"
     private static let lastLidClosedKey = "lastActiveLidClosed"
-    private static let legacyLidCloseActionKey = "lidCloseAction"
-    private static let lidSleepDisplayKey = "lidSleepDisplay"
-    private static let lidLockScreenKey = "lidLockScreen"
-    private static let lidMuteAudioKey = "lidMuteAudio"
     private let autoOffThreshold = 20
 
     private var helperPrompted: Bool {
@@ -69,17 +65,14 @@ final class SleepController: ObservableObject {
 
     private init() {
         Self.importAmpedSettings()
-        Self.migrateLegacyLidCloseAction()
-        UserDefaults.standard.register(defaults: [
-            Self.lastKeepAwakeKey: true,
-            Self.lidSleepDisplayKey: true,
-            Self.lidLockScreenKey: true,
-            Self.lidMuteAudioKey: true,
-        ])
+        LidSettings.migrateLegacy()
+        var defaults: [String: Any] = [Self.lastKeepAwakeKey: true]
+        defaults.merge(LidSettings.defaults) { _, new in new }
+        UserDefaults.standard.register(defaults: defaults)
         autoOff = UserDefaults.standard.bool(forKey: Self.autoOffKey)
-        lidSleepDisplay = UserDefaults.standard.bool(forKey: Self.lidSleepDisplayKey)
-        lidLockScreen = UserDefaults.standard.bool(forKey: Self.lidLockScreenKey)
-        lidMuteAudio = UserDefaults.standard.bool(forKey: Self.lidMuteAudioKey)
+        lidKeepDisplayAwake = UserDefaults.standard.bool(forKey: LidSettings.keepDisplayAwakeKey)
+        lidKeepScreenUnlocked = UserDefaults.standard.bool(forKey: LidSettings.keepScreenUnlockedKey)
+        lidMuteAudio = UserDefaults.standard.bool(forKey: LidSettings.muteAudioKey)
         lidIsShut = LidMonitor.isClosed()
         refreshBattery()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -168,7 +161,6 @@ final class SleepController: ObservableObject {
         ControlCenter.shared.reloadAllControls()
     }
 
-    // 1.0.1 stored one lid choice; it maps onto the two switches.
     /// Restless started as a fork of Amped; carry over its settings the first time Restless runs.
     private static func importAmpedSettings() {
         let defaults = UserDefaults.standard
@@ -176,8 +168,9 @@ final class SleepController: ObservableObject {
         guard !defaults.bool(forKey: importedKey) else { return }
         defaults.set(true, forKey: importedKey)
         guard let amped = UserDefaults(suiteName: "dev.gustaf.Amped") else { return }
-        let keys = [autoOffKey, lidSleepDisplayKey, lidLockScreenKey, legacyLidCloseActionKey,
-                    lastKeepAwakeKey, lastLidClosedKey, SettingsView.showMenuBarItemKey]
+        let keys = [autoOffKey, LidSettings.legacySleepDisplayKey, LidSettings.legacyLockScreenKey,
+                    LidSettings.legacyCloseActionKey, lastKeepAwakeKey, lastLidClosedKey,
+                    SettingsView.showMenuBarItemKey]
         for key in keys where defaults.object(forKey: key) == nil {
             if let value = amped.object(forKey: key) { defaults.set(value, forKey: key) }
         }
@@ -187,28 +180,19 @@ final class SleepController: ObservableObject {
         }
     }
 
-    private static func migrateLegacyLidCloseAction() {
-        let defaults = UserDefaults.standard
-        guard let legacy = defaults.string(forKey: legacyLidCloseActionKey) else { return }
-        let keepUnlocked = legacy == "keepUnlocked"
-        defaults.set(!keepUnlocked, forKey: lidSleepDisplayKey)
-        defaults.set(!keepUnlocked, forKey: lidLockScreenKey)
-        defaults.removeObject(forKey: legacyLidCloseActionKey)
-    }
-
-    func setLidSleepDisplay(_ on: Bool) {
-        guard on != lidSleepDisplay else { return }
-        lidSleepDisplay = on
-        UserDefaults.standard.set(on, forKey: Self.lidSleepDisplayKey)
+    func setLidKeepDisplayAwake(_ on: Bool) {
+        guard on != lidKeepDisplayAwake else { return }
+        lidKeepDisplayAwake = on
+        UserDefaults.standard.set(on, forKey: LidSettings.keepDisplayAwakeKey)
         lidIsShut = LidMonitor.isClosed()
         syncAssertion()
         applyLidPresentation()
     }
 
-    func setLidLockScreen(_ on: Bool) {
-        guard on != lidLockScreen else { return }
-        lidLockScreen = on
-        UserDefaults.standard.set(on, forKey: Self.lidLockScreenKey)
+    func setLidKeepScreenUnlocked(_ on: Bool) {
+        guard on != lidKeepScreenUnlocked else { return }
+        lidKeepScreenUnlocked = on
+        UserDefaults.standard.set(on, forKey: LidSettings.keepScreenUnlockedKey)
         lidIsShut = LidMonitor.isClosed()
         applyLidPresentation()
     }
@@ -216,7 +200,7 @@ final class SleepController: ObservableObject {
     func setLidMuteAudio(_ on: Bool) {
         guard on != lidMuteAudio else { return }
         lidMuteAudio = on
-        UserDefaults.standard.set(on, forKey: Self.lidMuteAudioKey)
+        UserDefaults.standard.set(on, forKey: LidSettings.muteAudioKey)
         lidIsShut = LidMonitor.isClosed()
         applyLidPresentation()
     }
@@ -302,15 +286,15 @@ final class SleepController: ObservableObject {
     }
 
     // Lid-closed needs the system assertion too: a shut lid under disablesleep still idle-sleeps without it.
-    // With Sleep Display off, a shut lid also holds the display assertion so idle display-off cannot lock the session.
+    // With Keep Display Awake on, a shut lid also holds the display assertion so idle display-off cannot lock the session.
     private func syncAssertion() {
         if keepAwake || lidClosed {
             systemAssertion.enable()
         } else {
             systemAssertion.disable()
         }
-        // Sleep Display only concerns the built-in screen; with a monitor connected, macOS handles the lid as usual.
-        if keepAwake || (lidClosed && lidIsShut && !lidSleepDisplay && onlyBuiltinDisplay()) {
+        // Keep Display Awake only concerns the built-in screen; with a monitor connected, macOS handles the lid as usual.
+        if keepAwake || (lidClosed && lidIsShut && lidKeepDisplayAwake && onlyBuiltinDisplay()) {
             displayAssertion.enable()
         } else {
             displayAssertion.disable()
@@ -328,12 +312,12 @@ final class SleepController: ObservableObject {
             audioMuter.restore()
             return
         }
-        if lidLockScreen { ScreenLock.lock() }
-        if lidSleepDisplay {
+        if !lidKeepScreenUnlocked { ScreenLock.lock() }
+        if lidKeepDisplayAwake {
+            backlight.dimBuiltin()
+        } else {
             backlight.restore()
             sleepDisplay()
-        } else {
-            backlight.dimBuiltin()
         }
         if lidMuteAudio {
             audioMuter.mute()
@@ -492,6 +476,6 @@ final class SleepController: ObservableObject {
 
     // Dimmed while the lid-closed mode will turn the screen off and nothing keeps it on with the lid open.
     var menuBarSymbolDimmed: Bool {
-        lidClosed && !keepAwake && lidSleepDisplay
+        lidClosed && !keepAwake && !lidKeepDisplayAwake
     }
 }

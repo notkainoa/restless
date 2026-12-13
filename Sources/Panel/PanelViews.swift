@@ -202,17 +202,17 @@ private struct DashboardScreen: View {
                     Divider().padding(.horizontal, 12)
                     // What happens when the lid shuts; still adjustable while lid mode is off, but dimmed.
                     Group {
-                        SettingRow("Sleep Display") {
-                            Toggle("Sleep Display", isOn: Binding(
-                                get: { controller.lidSleepDisplay },
-                                set: { controller.setLidSleepDisplay($0) }
+                        SettingRow("Keep Display Awake") {
+                            Toggle("Keep Display Awake", isOn: Binding(
+                                get: { controller.lidKeepDisplayAwake },
+                                set: { controller.setLidKeepDisplayAwake($0) }
                             ))
                             .settingsSwitchStyle()
                         }
-                        SettingRow("Lock Screen") {
-                            Toggle("Lock Screen", isOn: Binding(
-                                get: { controller.lidLockScreen },
-                                set: { controller.setLidLockScreen($0) }
+                        SettingRow("Keep Screen Unlocked") {
+                            Toggle("Keep Screen Unlocked", isOn: Binding(
+                                get: { controller.lidKeepScreenUnlocked },
+                                set: { controller.setLidKeepScreenUnlocked($0) }
                             ))
                             .settingsSwitchStyle()
                         }
@@ -290,8 +290,8 @@ private struct StatusCard: View {
 
     private var subtitle: String {
         if controller.lidClosed {
-            let screen = controller.lidSleepDisplay ? "screen off" : "screen on"
-            let lock = controller.lidLockScreen ? "locked" : "unlocked"
+            let screen = controller.lidKeepDisplayAwake ? "screen on" : "screen off"
+            let lock = controller.lidKeepScreenUnlocked ? "unlocked" : "locked"
             let audio = controller.lidMuteAudio ? ", muted" : ""
             return "When shut: \(screen), \(lock)\(audio)"
         }
@@ -712,9 +712,9 @@ enum HelpText {
     static let lidClosed = """
     **Keep Awake** keeps your Mac running with the lid closed, so SSH, downloads, and agents keep going. It needs the Restless helper or your password, and turns off when you quit Restless.
 
-    **Sleep Display** turns the screen off when the lid closes. Turn it off when a computer-use agent needs to see the screen; Restless keeps it on at zero brightness instead.
+    **Keep Display Awake** keeps the screen on at zero brightness when the lid closes, so a computer-use agent can still see and control it. When it's off, Restless turns the display off instead.
 
-    **Lock Screen** locks your Mac when the lid closes. Turn it off only when an agent needs the desktop, since computer use can't get past the lock screen.
+    **Keep Screen Unlocked** leaves your Mac unlocked when the lid closes. Turn it on only when an agent needs the desktop, since computer use can't get past the lock screen. When it's off, Restless locks your Mac when the lid closes.
 
     **Mute Audio** mutes audio output when the lid closes and restores it when you open the lid. Already-muted audio stays muted.
 

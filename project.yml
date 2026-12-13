@@ -128,7 +128,7 @@ targets:
         SKIP_INSTALL: YES
         ENABLE_HARDENED_RUNTIME: YES
 
-  # Logic tests for pmset parsing and audio muting. They need no app, helper or signing.
+  # Logic tests for pmset parsing, lid settings and audio muting. They need no app, helper or signing.
   RestlessTests:
     type: bundle.unit-test
     platform: macOS
@@ -137,6 +137,7 @@ targets:
       - path: Shared/PowerMode.swift
       - path: Sources/HighPowerMode.swift
       - path: Sources/AudioMuter.swift
+      - path: Sources/LidSettings.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.kainoa.Restless.Tests

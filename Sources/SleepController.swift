@@ -64,7 +64,13 @@ final class SleepController: ObservableObject {
     }
 
     private init() {
-        Self.importAmpedSettings()
+        LidSettings.importAmpedSettings(
+            from: UserDefaults(suiteName: "dev.gustaf.Amped"),
+            additionalKeys: [
+                Self.autoOffKey, Self.lastKeepAwakeKey, Self.lastLidClosedKey,
+                SettingsView.showMenuBarItemKey,
+            ]
+        )
         LidSettings.migrateLegacy()
         var defaults: [String: Any] = [Self.lastKeepAwakeKey: true]
         defaults.merge(LidSettings.defaults) { _, new in new }
@@ -159,25 +165,6 @@ final class SleepController: ObservableObject {
         group?.set(lidClosed, forKey: RestlessDefaults.lidClosedKey)
         group?.set(autoOff, forKey: RestlessDefaults.autoOffKey)
         ControlCenter.shared.reloadAllControls()
-    }
-
-    /// Restless started as a fork of Amped; carry over its settings the first time Restless runs.
-    private static func importAmpedSettings() {
-        let defaults = UserDefaults.standard
-        let importedKey = "importedAmpedSettings"
-        guard !defaults.bool(forKey: importedKey) else { return }
-        defaults.set(true, forKey: importedKey)
-        guard let amped = UserDefaults(suiteName: "dev.gustaf.Amped") else { return }
-        let keys = [autoOffKey, LidSettings.legacySleepDisplayKey, LidSettings.legacyLockScreenKey,
-                    LidSettings.legacyCloseActionKey, lastKeepAwakeKey, lastLidClosedKey,
-                    SettingsView.showMenuBarItemKey]
-        for key in keys where defaults.object(forKey: key) == nil {
-            if let value = amped.object(forKey: key) { defaults.set(value, forKey: key) }
-        }
-        if let checks = amped.object(forKey: "ChecksForUpdatesAutomatically") as? Bool,
-           defaults.object(forKey: "SUEnableAutomaticChecks") == nil {
-            defaults.set(checks, forKey: "SUEnableAutomaticChecks")
-        }
     }
 
     func setLidKeepDisplayAwake(_ on: Bool) {

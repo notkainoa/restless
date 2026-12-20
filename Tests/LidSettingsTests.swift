@@ -9,7 +9,7 @@ import Testing
         return (defaults, suite)
     }
 
-    @Test func defaultsAreOffForDisplayAndUnlockAndOnForMute() {
+    @Test func defaultsAreOffForDisplayAndUnlockAndOnForDimAndMute() {
         let (defaults, suite) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -17,8 +17,21 @@ import Testing
         defaults.register(defaults: LidSettings.defaults)
 
         #expect(!defaults.bool(forKey: LidSettings.keepDisplayAwakeKey))
+        #expect(defaults.bool(forKey: LidSettings.dimScreenKey))
         #expect(!defaults.bool(forKey: LidSettings.keepScreenUnlockedKey))
         #expect(defaults.bool(forKey: LidSettings.muteAudioKey))
+    }
+
+    @Test func explicitFalseDimScreenOverridesDefault() {
+        let (defaults, suite) = makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set(false, forKey: LidSettings.dimScreenKey)
+
+        LidSettings.migrateLegacy(in: defaults)
+        defaults.register(defaults: LidSettings.defaults)
+
+        #expect(!defaults.bool(forKey: LidSettings.dimScreenKey))
     }
 
     @Test func migratesLegacySleepDisplayAndLockScreenInverted() {

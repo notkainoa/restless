@@ -18,6 +18,7 @@ final class SleepController: ObservableObject {
     }
 
     @Published private(set) var lidKeepDisplayAwake: Bool
+    @Published private(set) var lidDimScreen: Bool
     @Published private(set) var lidKeepScreenUnlocked: Bool
     @Published private(set) var lidMuteAudio: Bool
 
@@ -77,6 +78,7 @@ final class SleepController: ObservableObject {
         UserDefaults.standard.register(defaults: defaults)
         autoOff = UserDefaults.standard.bool(forKey: Self.autoOffKey)
         lidKeepDisplayAwake = UserDefaults.standard.bool(forKey: LidSettings.keepDisplayAwakeKey)
+        lidDimScreen = UserDefaults.standard.bool(forKey: LidSettings.dimScreenKey)
         lidKeepScreenUnlocked = UserDefaults.standard.bool(forKey: LidSettings.keepScreenUnlockedKey)
         lidMuteAudio = UserDefaults.standard.bool(forKey: LidSettings.muteAudioKey)
         lidIsShut = LidMonitor.isClosed()
@@ -173,6 +175,14 @@ final class SleepController: ObservableObject {
         UserDefaults.standard.set(on, forKey: LidSettings.keepDisplayAwakeKey)
         lidIsShut = LidMonitor.isClosed()
         syncAssertion()
+        applyLidPresentation()
+    }
+
+    func setLidDimScreen(_ on: Bool) {
+        guard on != lidDimScreen else { return }
+        lidDimScreen = on
+        UserDefaults.standard.set(on, forKey: LidSettings.dimScreenKey)
+        lidIsShut = LidMonitor.isClosed()
         applyLidPresentation()
     }
 
@@ -301,7 +311,11 @@ final class SleepController: ObservableObject {
         }
         if !lidKeepScreenUnlocked { ScreenLock.lock() }
         if lidKeepDisplayAwake {
-            backlight.dimBuiltin()
+            if lidDimScreen {
+                backlight.dimBuiltin()
+            } else {
+                backlight.restore()
+            }
         } else {
             backlight.restore()
             sleepDisplay()

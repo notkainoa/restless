@@ -209,6 +209,15 @@ private struct DashboardScreen: View {
                             ))
                             .settingsSwitchStyle()
                         }
+                        .opacity(controller.lidClosed ? 1 : 0.55)
+                        SettingRow("Dim Screen") {
+                            Toggle("Dim Screen", isOn: Binding(
+                                get: { controller.lidDimScreen },
+                                set: { controller.setLidDimScreen($0) }
+                            ))
+                            .settingsSwitchStyle()
+                        }
+                        .opacity(controller.lidClosed && controller.lidKeepDisplayAwake ? 1 : 0.55)
                         SettingRow("Keep Screen Unlocked") {
                             Toggle("Keep Screen Unlocked", isOn: Binding(
                                 get: { controller.lidKeepScreenUnlocked },
@@ -216,6 +225,7 @@ private struct DashboardScreen: View {
                             ))
                             .settingsSwitchStyle()
                         }
+                        .opacity(controller.lidClosed ? 1 : 0.55)
                         SettingRow("Mute Audio") {
                             Toggle("Mute Audio", isOn: Binding(
                                 get: { controller.lidMuteAudio },
@@ -223,9 +233,10 @@ private struct DashboardScreen: View {
                             ))
                             .settingsSwitchStyle()
                         }
+                        .opacity(controller.lidClosed ? 1 : 0.55)
                     }
-                    .opacity(controller.lidClosed ? 1 : 0.55)
                     .animation(Motion.hover, value: controller.lidClosed)
+                    .animation(Motion.hover, value: controller.lidKeepDisplayAwake)
                 }
 
                 if controller.highPowerSupported {
@@ -290,7 +301,14 @@ private struct StatusCard: View {
 
     private var subtitle: String {
         if controller.lidClosed {
-            let screen = controller.lidKeepDisplayAwake ? "screen on" : "screen off"
+            let screen: String
+            if !controller.lidKeepDisplayAwake {
+                screen = "screen off"
+            } else if controller.lidDimScreen {
+                screen = "screen dim"
+            } else {
+                screen = "screen on"
+            }
             let lock = controller.lidKeepScreenUnlocked ? "unlocked" : "locked"
             let audio = controller.lidMuteAudio ? ", muted" : ""
             return "When shut: \(screen), \(lock)\(audio)"
@@ -712,13 +730,15 @@ enum HelpText {
     static let lidClosed = """
     **Keep Awake** keeps your Mac running with the lid closed, so SSH, downloads, and agents keep going. It needs the Restless helper or your password, and turns off when you quit Restless.
 
-    **Keep Display Awake** keeps the screen on at zero brightness when the lid closes, so a computer-use agent can still see and control it. When it's off, Restless turns the display off instead.
+    **Keep Display Awake** keeps the screen on when the lid closes, so a computer-use agent can still see and control it. When it's off, Restless turns the display off instead.
+
+    **Dim Screen** sets the built-in display to zero brightness when the lid closes while Keep Display Awake is on, and restores it when you open the lid.
 
     **Keep Screen Unlocked** leaves your Mac unlocked when the lid closes. Turn it on only when an agent needs the desktop, since computer use can't get past the lock screen. When it's off, Restless locks your Mac when the lid closes.
 
     **Mute Audio** mutes audio output when the lid closes and restores it when you open the lid. Already-muted audio stays muted.
 
-    These three apply only while Keep Awake is on and no external display is connected.
+    These four apply only while Keep Awake is on and no external display is connected.
     """
 
     static let pluggedIn = """

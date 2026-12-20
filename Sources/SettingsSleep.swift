@@ -25,6 +25,10 @@ struct SleepSettings: View {
                     get: { controller.lidKeepDisplayAwake },
                     set: { controller.setLidKeepDisplayAwake($0) }
                 ))
+                Toggle("Dim screen", isOn: Binding(
+                    get: { controller.lidDimScreen },
+                    set: { controller.setLidDimScreen($0) }
+                ))
                 Toggle("Keep screen unlocked", isOn: Binding(
                     get: { controller.lidKeepScreenUnlocked },
                     set: { controller.setLidKeepScreenUnlocked($0) }
@@ -36,7 +40,7 @@ struct SleepSettings: View {
             } header: {
                 Text("Lid closed")
             } footer: {
-                Text("Keep awake keeps your Mac running when you close the lid. It changes a system power setting, needs Restless’s helper or an administrator password, and Restless turns it back off when it quits. Keep display awake keeps the screen drawing at zero brightness when the lid closes so a computer-use agent can see it; when it’s off, Restless turns the display off instead. Keep screen unlocked leaves the Mac unlocked when the lid closes; with it on, anyone who opens the lid can use the Mac, although macOS can still lock it when the display turns off if your Lock Screen settings ask for a password. Mute audio mutes audio output when the lid closes and restores it when you open the lid, leaving already-muted audio muted. Keep display awake, Keep screen unlocked, and Mute audio apply only while Keep awake is on and no external display is connected.")
+                Text("Keep awake keeps your Mac running when you close the lid. It changes a system power setting, needs Restless’s helper or an administrator password, and Restless turns it back off when it quits. Keep display awake keeps the screen drawing when the lid closes so a computer-use agent can see it; when it’s off, Restless turns the display off instead. Dim screen sets the built-in display to zero brightness when the lid closes while Keep display awake is on, and restores it when you open the lid. Keep screen unlocked leaves the Mac unlocked when the lid closes; with it on, anyone who opens the lid can use the Mac, although macOS can still lock it when the display turns off if your Lock Screen settings ask for a password. Mute audio mutes audio output when the lid closes and restores it when you open the lid, leaving already-muted audio muted. Keep display awake, Dim screen, Keep screen unlocked, and Mute audio apply only while Keep awake is on and no external display is connected.")
             }
 
             if controller.highPowerSupported {
@@ -63,7 +67,7 @@ struct SleepSettings: View {
         }
         .formStyle(.grouped)
         // Tall enough to show every section without scrolling; the High Power Mode section adds to it.
-        .frame(height: controller.highPowerSupported ? 820 : 670)
+        .frame(height: controller.highPowerSupported ? 890 : 740)
         .task { await controller.refreshHighPowerMode() }
     }
 }

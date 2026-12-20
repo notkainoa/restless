@@ -3,6 +3,7 @@ import Foundation
 /// Defaults and legacy migrations for lid-closed behavior switches.
 enum LidSettings {
     static let keepDisplayAwakeKey = "lidKeepDisplayAwake"
+    static let dimScreenKey = "lidDimScreen"
     static let keepScreenUnlockedKey = "lidKeepScreenUnlocked"
     static let muteAudioKey = "lidMuteAudio"
 
@@ -17,6 +18,7 @@ enum LidSettings {
     /// `keepDisplayAwakeKey` and `keepScreenUnlockedKey` default to `false` (what `bool(forKey:)` returns when unset)
     /// and are intentionally omitted here so migration can distinguish persisted values from unset keys.
     static let defaults: [String: Any] = [
+        dimScreenKey: true,
         muteAudioKey: true,
     ]
 
